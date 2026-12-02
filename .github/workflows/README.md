@@ -266,6 +266,11 @@ The check is `.github/actions/check-logs`, a stdlib-only Python port of dockwork
   Each pattern is validated on its own: an invalid one fails the check naming its source and
   line.
 
+When the check fails, the run's error annotation and the job summary show the count of
+matched lines and an excerpt of each of the first 10: about 100 characters on each side of
+the first match, with the matched text marked `>>like this<<`. The `Check Logs for Errors`
+step log prints every matched line in full.
+
 The collected log (artifact `deployment-logs`, file `deployment_logs.txt`) is laid out as:
 
 ```

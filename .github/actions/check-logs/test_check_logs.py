@@ -179,5 +179,70 @@ class PatternTest(unittest.TestCase):
         self.assertIn("::error title=Invalid pattern::extra-exceptions line 1", out.getvalue())
 
 
+ACCESS_LOG = (
+    '166.48.231.12 - - [02/Dec/2026:21:58:33 +0000] "GET /bibliography?f%5B0%5D=collection'
+    + "x" * 300
+    + '&topic_names=Judicial%20error HTTP/1.1" 200 34904 "-" "Mozilla/5.0"'
+)
+
+
+class ReportTest(unittest.TestCase):
+    def setUp(self):
+        self.errors, _ = check_logs.load_patterns("generic")
+
+    def test_excerpt_marks_the_first_match(self):
+        self.assertEqual(
+            check_logs.excerpt("PHP Fatal error: boom", self.errors), "PHP >>Fatal<< error: boom")
+
+    def test_excerpt_trims_long_lines_around_the_match(self):
+        result = check_logs.excerpt(ACCESS_LOG, self.errors)
+        self.assertIn("Judicial%20>>error<< HTTP/1.1", result)
+        self.assertTrue(result.startswith("..."))
+        self.assertLess(len(result), 2 * check_logs.EXCERPT_CONTEXT + 20)
+
+    def test_excerpt_strips_ansi_colours(self):
+        self.assertEqual(check_logs.excerpt("\x1b[31mERROR\x1b[0m x", self.errors), ">>ERROR<< x")
+
+    def test_report_caps_the_excerpts(self):
+        headline, excerpts = check_logs.error_report(["failed"] * 12, self.errors)
+        self.assertEqual(len(excerpts), check_logs.EXCERPT_LIMIT)
+        self.assertIn("12 line(s)", headline)
+        self.assertIn("first 10", headline)
+
+    def test_annotation_data_escapes_workflow_command_characters(self):
+        self.assertEqual(check_logs.annotation_data("50%\r\nx"), "50%25%0D%0Ax")
+
+    def test_main_reports_excerpts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            log, output, summary = tmp / "log.txt", tmp / "output", tmp / "summary"
+            log.write_text("all good\n" + ACCESS_LOG + "\nunable to connect\n", encoding="utf-8")
+            env = {"GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(summary)}
+            out = io.StringIO()
+            with mock.patch("sys.argv", ["check_logs.py", str(log)]), \
+                    mock.patch.dict("os.environ", env), contextlib.redirect_stdout(out):
+                self.assertEqual(check_logs.main(), 1)
+            annotation = next(l for l in out.getvalue().splitlines() if l.startswith("::error"))
+            self.assertIn("2 line(s) matched", annotation)
+            self.assertIn("Judicial%2520>>error<<", annotation)
+            self.assertIn("%0A>>unable<< to connect", annotation)
+            self.assertIn(ACCESS_LOG, out.getvalue())
+            outputs = output.read_text(encoding="utf-8")
+            self.assertIn("error-count=2\n", outputs)
+            self.assertIn(">>unable<< to connect\n", outputs)
+            self.assertIn("Judicial%20>>error<<", summary.read_text(encoding="utf-8"))
+
+    def test_main_reports_zero_errors_in_outputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            log, output = tmp / "log.txt", tmp / "output"
+            log.write_text("all good\n", encoding="utf-8")
+            with mock.patch("sys.argv", ["check_logs.py", str(log)]), \
+                    mock.patch.dict("os.environ", {"GITHUB_OUTPUT": str(output)}), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(check_logs.main(), 0)
+            self.assertIn("error-count=0\n", output.read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

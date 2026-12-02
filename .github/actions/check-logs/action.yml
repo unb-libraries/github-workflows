@@ -16,11 +16,20 @@ inputs:
     required: false
     default: ''
 
+outputs:
+  error-count:
+    description: 'Number of log lines that matched an error pattern.'
+    value: ${{ steps.check.outputs.error-count }}
+  error-excerpts:
+    description: 'Newline-delimited excerpts of the first 10 error lines, the matched text marked >>like this<<.'
+    value: ${{ steps.check.outputs.error-excerpts }}
+
 runs:
   using: composite
   steps:
     -
       name: Check Logs for Errors
+      id: check
       shell: bash
       env:
         LOG_FILE: ${{ inputs.log-file }}

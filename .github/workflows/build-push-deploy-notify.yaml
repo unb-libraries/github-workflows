@@ -262,7 +262,22 @@ jobs:
       -
         name: Fail On Log Errors
         if: ${{ !cancelled() && steps.check-logs.outcome == 'failure' }}
+        env:
+          ERROR_COUNT: ${{ steps.check-logs.outputs.error-count }}
+          ERROR_EXCERPTS: ${{ steps.check-logs.outputs.error-excerpts }}
         run: |
-          echo "::error title=Deployment logs::The post-rollout container logs contain error lines. See Check Logs for Errors."
+          # Without a count the check failed before scanning (unreadable log, invalid pattern),
+          # and its own annotation carries the reason.
+          if [ -z "$ERROR_COUNT" ] || [ "$ERROR_COUNT" = 0 ]; then
+            echo "::error title=Deployment logs::The log check failed. See Check Logs for Errors."
+            exit 1
+          fi
+          shown=""
+          [ "$ERROR_COUNT" -gt 10 ] && shown=" The first 10 are shown."
+          message="${ERROR_COUNT} post-rollout container log line(s) matched an error pattern.${shown}"$'\n'"${ERROR_EXCERPTS%$'\n'}"
+          message=${message//'%'/'%25'}
+          message=${message//$'\r'/'%0D'}
+          message=${message//$'\n'/'%0A'}
+          echo "::error title=Deployment logs::${message}"
           exit 1
         shell: bash

@@ -18,12 +18,19 @@ extra exceptions. Each pattern is compiled on its own first, so an invalid one i
 with its source and line, and is grouped before joining, so one pattern's alternation can
 never swallow the rest.
 
+When errors are found, each matched line is reported as an excerpt around its first match,
+with the matched text marked >>like this<<. The excerpts go to an error annotation, to the
+job summary ($GITHUB_STEP_SUMMARY) and to the step outputs error-count and error-excerpts
+($GITHUB_OUTPUT); the full lines are printed to the step log.
+
 Exit status: 0 when no errors are found, 1 when errors are found, the log is unreadable or
 a pattern is invalid.
 """
 
 import argparse
+import os
 import re
+import secrets
 import sys
 from pathlib import Path
 
@@ -36,6 +43,11 @@ NON_FATAL_SEVERITY = re.compile(r"\[(warning|notice|success|ok|info|debug|cancel
 # safety backstop in case the closing confirm never arrives (e.g. a Drush format change).
 UPDB_CONFIRM = "Do you wish to run the specified pending updates"
 UPDB_PREVIEW_LINE_CAP = 2000
+
+# Characters of context kept on each side of the match in an excerpt, and the number of
+# excerpts reported in the annotation, summary and outputs. The step log lists every line.
+EXCERPT_CONTEXT = 100
+EXCERPT_LIMIT = 10
 
 
 class PatternError(ValueError):
@@ -132,6 +144,58 @@ def check(text, errors, exceptions):
     return find_errors(scan, errors, exceptions), unique_warnings
 
 
+def excerpt(line, errors):
+    """Returns the line, stripped of ANSI colours, cut to the context around its first error
+    match, with the matched text marked >>like this<<."""
+    bare = ANSI_SGR.sub("", line).strip()
+    match = errors.search(bare)
+    if not match:
+        return bare[: 2 * EXCERPT_CONTEXT]
+    start = max(0, match.start() - EXCERPT_CONTEXT)
+    end = min(len(bare), match.end() + EXCERPT_CONTEXT)
+    return (
+        ("..." if start > 0 else "")
+        + bare[start : match.start()]
+        + ">>" + match.group(0) + "<<"
+        + bare[match.end() : end]
+        + ("..." if end < len(bare) else "")
+    )
+
+
+def annotation_data(text):
+    """Escapes text for the message part of a workflow command."""
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def error_report(error_lines, errors):
+    """Returns (headline, excerpt list) describing the error lines."""
+    count = len(error_lines)
+    excerpts = [excerpt(line, errors) for line in error_lines[:EXCERPT_LIMIT]]
+    headline = f"{count} line(s) matched an error pattern."
+    if count > EXCERPT_LIMIT:
+        headline += f" The first {EXCERPT_LIMIT} are shown; the step log lists all of them."
+    return headline, excerpts
+
+
+def write_github_files(count, headline, excerpts):
+    """Writes the step outputs and the job summary when running in GitHub Actions."""
+    output_file = os.environ.get("GITHUB_OUTPUT")
+    if output_file:
+        delimiter = f"EOF_{secrets.token_hex(8)}"
+        with open(output_file, "a", encoding="utf-8") as f:
+            f.write(f"error-count={count}\n")
+            f.write(f"error-excerpts<<{delimiter}\n")
+            f.write("".join(f"{e}\n" for e in excerpts))
+            f.write(f"{delimiter}\n")
+    summary_file = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary_file and excerpts:
+        fence = "~" * (max((len(m) for e in excerpts for m in re.findall("~+", e)), default=0) + 3)
+        with open(summary_file, "a", encoding="utf-8") as f:
+            f.write(f"### Errors found in deployment logs\n\n{headline}\n\n{fence}\n")
+            f.write("".join(f"{e}\n" for e in excerpts))
+            f.write(f"{fence}\n")
+
+
 def load_patterns(profile, extra_exceptions=""):
     """Returns the compiled (errors, exceptions) patterns. Raises PatternError."""
     errors = compile_alternation(read_rules(RULES_DIR / "core.errors"), "rules/core.errors")
@@ -184,8 +248,13 @@ def main():
         return 1
     error_lines, warnings = check(text, errors, exceptions)
 
+    headline, excerpts = error_report(error_lines, errors)
+    write_github_files(len(error_lines), headline, excerpts)
+
     if error_lines:
-        print(f"::error title=Errors found in logs::{len(error_lines)} line(s) matched an error pattern.")
+        message = "\n".join([headline, *excerpts])
+        print(f"::error title=Errors found in logs::{annotation_data(message)}")
+        print("Full text of each matched line:")
         for line in error_lines:
             print(f" * {line}")
         return 1
