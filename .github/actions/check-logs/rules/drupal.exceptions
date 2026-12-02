@@ -33,3 +33,6 @@ does not comply with its schema
 not a fatal error, but it is
 recommended to fix these issues
 missing schema
+# Web server access-log lines for requests answered 2xx or 3xx. The request URL is
+# client-supplied, so a search for "error" or "failed" would otherwise fail the check.
+HTTP/[0-9.]+" [23][0-9]{2}\s

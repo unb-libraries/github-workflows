@@ -168,6 +168,17 @@ class PatternTest(unittest.TestCase):
             "GET /.well-known/acme-challenge failed\nGET /xwell-known failed", errors, exceptions)
         self.assertEqual(error_lines, ["GET /xwell-known failed"])
 
+    def test_successful_access_log_lines_are_excepted(self):
+        errors, exceptions = check_logs.load_patterns("drupal")
+        lines = [
+            ACCESS_LOG,
+            '1.2.3.4 - - [x] "GET /search?q=failed HTTP/1.1" 304 - "-" "UA"',
+            '1.2.3.4 - - [x] "GET /search?q=error HTTP/2.0" 500 12 "-" "UA"',
+            '1.2.3.4 - - [x] "GET /fatal HTTP/1.1" 404 12 "-" "UA"',
+        ]
+        error_lines, _ = check_logs.check("\n".join(lines), errors, exceptions)
+        self.assertEqual(error_lines, lines[2:])
+
     def test_main_reports_invalid_pattern(self):
         with tempfile.NamedTemporaryFile("w", suffix=".txt") as log:
             log.write("all good\n")

@@ -261,7 +261,8 @@ The check is `.github/actions/check-logs`, a stdlib-only Python port of dockwork
 - Any other line containing `error`, `fail`, `fatal`, `unable`, `unavailable`,
   `unrecognized`, `unresolved`, `unsuccessful` or `unsupported` (case-insensitive) fails the
   check, unless it matches an exception pattern.
-- Exception patterns come from the profile (`rules/drupal.exceptions`; `generic` has none)
+- Exception patterns come from the profile (`rules/drupal.exceptions`; `generic` has none;
+  `drupal` also excepts web server access-log lines for 2xx and 3xx responses)
   plus `log-check-exceptions`. Add an app-specific exception there rather than to a profile.
   Each pattern is validated on its own: an invalid one fails the check naming its source and
   line.
