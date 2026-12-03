@@ -21,6 +21,7 @@ runs the application's own dockworker.
 | `build-push-deploy-notify.yaml` | Build/push, deploy to Kubernetes, prune, notify. The common case. |
 | `update.yaml` | Scheduled composer updates, opened as a pull request. See [Updaters](#updaters). |
 | `update-php.yaml` | Scheduled composer updates for PHP applications that aren't built into an image, opened as a pull request. |
+| `update-python.yaml` | Scheduled pip requirements updates for Python applications, opened as a pull request. |
 | `update-nuxt.yaml` | Scheduled pnpm updates for Nuxt applications, opened as a pull request. |
 | `update-ckeditor5.yaml` | Scheduled updates of a Drupal site's CKEditor 5 plugin modules, opened as a pull request. |
 
@@ -216,6 +217,30 @@ jobs:
     uses: unb-libraries/github-workflows/.github/workflows/update-php.yaml@1.x
     with:
       php-version: '8.5'
+    secrets:
+      PAT_TOKEN: ${{ secrets.UNBLIBBOT_PAT_TOKEN }}
+```
+
+### `update-python.yaml`
+
+For Python applications with a pinned requirements file (`name == version` lines). Runs
+[pur](https://github.com/alanhamlett/pip-update-requirements) (`pur-version`, default `7.4.0`)
+on `requirements` (default `requirements.txt`) **inside the application's own base image** --
+by default the image named by the first `FROM` in `Dockerfile`; set `python-image` (or
+`dockerfile`) to override, the same rule as `update.yaml`. pip offers only versions whose
+`Requires-Python` accepts that image's interpreter, so an application on an older Python is
+never offered a release it cannot install. Unpinned lines are left alone. It needs no
+`.dockworker/dockworker.yml`.
+
+The pull request stages only the requirements file. Its description names the image and
+Python version and lists each changed pin.
+
+```yaml
+jobs:
+  update:
+    uses: unb-libraries/github-workflows/.github/workflows/update-python.yaml@1.x
+    with:
+      requirements: build/app/requirements.txt
     secrets:
       PAT_TOKEN: ${{ secrets.UNBLIBBOT_PAT_TOKEN }}
 ```
